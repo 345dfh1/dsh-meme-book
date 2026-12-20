@@ -102,7 +102,8 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.mbk-page{width:100%;max-width:1180px;margin:0 auto;padding:28px 36px 72px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.55;box-sizing:border-box}
+.mbk-scroll{height:100%;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden}
+.mbk-page{width:100%;max-width:1180px;margin:0 auto;flex:0 0 auto;padding:28px 36px 72px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.55;box-sizing:border-box}
 .mbk-page *{box-sizing:border-box}
 .mbk-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px}
 .mbk-title{display:flex;align-items:center;gap:10px;margin:0;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:.01em}
@@ -620,7 +621,8 @@ window.__ModuleLoader__.load({
       const showTopEditor = Boolean(editing && (editing.id === '' || searchActive))
       const tabs = [['all', '全部 ' + counts.all], ['active', '有效 ' + counts.active], ['forgotten', '已遗忘 ' + counts.forgotten]]
 
-      return h('div', { className: 'mbk-page' },
+      return h('div', { className: 'mbk-scroll' },
+        h('div', { className: 'mbk-page' },
         h('header', { className: 'mbk-top' },
           h('div', null,
             h('h1', { className: 'mbk-title' }, h('span', { className: 'mbk-title-mark' }, h(Icon, { size: 20 })), '梗本'),
@@ -658,7 +660,7 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'mbk-empty' },
                   h('b', null, needle ? '没有找到匹配的词条' : filter === 'forgotten' ? '没有已遗忘的词条' : '梗本还是空的'),
                   needle ? '换个关键词试试。' : '点右上角「＋ 新增词条」，把想让她记住的谐音梗、黑话或圈内梗记下来。')),
-        notice ? h('div', { className: 'mbk-toast' + (notice.kind === 'error' && !editing ? ' mbk-toast-error' : ''), role: notice.kind === 'error' && !editing ? 'alert' : 'status', 'aria-live': 'polite' }, notice.text) : null)
+        notice ? h('div', { className: 'mbk-toast' + (notice.kind === 'error' && !editing ? ' mbk-toast-error' : ''), role: notice.kind === 'error' && !editing ? 'alert' : 'status', 'aria-live': 'polite' }, notice.text) : null))
     }
 
     function SidebarMemeBookIcon(props) {

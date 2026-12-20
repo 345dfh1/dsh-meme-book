@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Fix the「梗本」page not scrolling when the editor or entry list is taller than the window.
+- Keep the page as its own vertical scroll area inside the DSH main panel, including long edit forms.
+
 ## 0.2.0
 
 - Add a DSH Web management page for the standalone plugin, available from the sidebar as「梗本」.

@@ -1,6 +1,6 @@
 {
   "name": "dsh-meme-book",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "本地优先的中文梗本插件：让 DSH 记住、区分并尊重谐音梗、黑话和网络流行语的原意、语气与禁忌语境。",
   "keywords": [
     "dsh",

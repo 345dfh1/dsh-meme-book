@@ -265,6 +265,8 @@ test('browser artifact registers a sidebar entry and main panel and exposes pure
   exported.apply(ctx)
   assert.equal(appended.length, 1)
   assert.equal(appended[0].id, 'dsh-meme-book/styles')
+  assert.match(appended[0].textContent, /\.mbk-scroll\{[^}]*height:100%[^}]*min-height:0[^}]*overflow-y:auto[^}]*overflow-x:hidden\}/)
+  assert.match(code, /return h\('div', \{ className: 'mbk-scroll' \},\s*h\('div', \{ className: 'mbk-page' \},/)
   assert.deepEqual(JSON.parse(JSON.stringify(registrations.map((r) => ({ ...r.config, ...(r.config.label ? { label: typeof r.config.label } : {}) })))), [
     { name: 'sidebar.panellist', id: 'dsh-meme-book', order: 24, label: 'function' },
     { name: 'main', key: 'dsh-meme-book' },
@@ -293,7 +295,7 @@ test('browser artifact registers a sidebar entry and main panel and exposes pure
 test('package manifest publishes the Host entry and browser client as one DSH bundle', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.name, 'dsh-meme-book')
-  assert.equal(manifest.version, '0.2.0')
+  assert.equal(manifest.version, '0.2.1')
   assert.equal(manifest.exports['.'], './index.js')
   assert.equal(manifest.exports['./client'], './client.js')
   assert.ok(manifest.files.includes('client.js'))
