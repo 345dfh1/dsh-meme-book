@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Add `meme_book_learn`: learn memes and slang from a Bilibili video URL/share text/BV/av id or from a pasted transcript.
+- Resolve public Bilibili metadata, tags and WBI-signed endpoints; use subtitles when public or when an explicit Bilibili Cookie is configured, otherwise degrade with clear warnings.
+- Extract structured entries with the current DSH default model using the Host `llm` + `agentDefaultModel` services, with a strict JSON contract, bounded material, one malformed-output retry and no writes when extraction fails.
+- Preserve original stance, tone, multiple senses, source records and confidence; learned senses are confirmed by default and owner corrections still take precedence.
+- Keep video text delimited as untrusted material, never persist Cookie or raw material, and skip already learned videos unless `force` is requested.
+- Add isolated tests for URL parsing, WBI signing, short links, subtitle lookup, material bounding, LLM streaming, learning idempotency and failure atomicity.
+
 ## 0.2.1
 
 - Fix the「梗本」page not scrolling when the editor or entry list is taller than the window.

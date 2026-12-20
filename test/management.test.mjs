@@ -203,6 +203,7 @@ test('plugin registers the authenticated management RPC channel when Connection 
   let channel = ''
   let handler = null
   let disposed = false
+  const injections = []
   const connection = { rpc: { handle(name, fn) { channel = name; handler = fn; return () => { disposed = true; handler = null } } } }
   const scoped = {
     connection,
@@ -211,12 +212,13 @@ test('plugin registers the authenticated management RPC channel when Connection 
   }
   const ctx = {
     tools: { register(def) { tools.set(def.name, def); return () => tools.delete(def.name) } },
-    inject(names, callback) { assert.deepEqual(names, ['connection']); callback(scoped) },
+    inject(names, callback) { injections.push(names); if (names.includes('connection')) callback(scoped) },
   }
   plugin.apply(ctx, { dataDir: dir })
+  assert.ok(injections.some((names) => JSON.stringify(names) === JSON.stringify(['connection'])))
   assert.equal(channel, RPC_CHANNEL)
   assert.equal(typeof handler, 'function')
-  assert.equal(tools.size, 4)
+  assert.equal(tools.size, 5)
   const saved = await handler('save', draftExample)
   assert.equal(saved.ok, true)
   assert.equal(saved.value.ok, true)
