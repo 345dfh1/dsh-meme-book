@@ -2,6 +2,9 @@ import { createStore, resolveDataDir } from './lib/store.mjs'
 import { forget, learn, lookup, stats, teach } from './lib/service.mjs'
 import { createRpcHandler, RPC_CHANNEL } from './lib/rpc.mjs'
 import { runExtraction } from './lib/extract.mjs'
+import { provisionAurabotModule } from './lib/aurabot-bridge.mjs'
+import { startStandaloneQQ } from './lib/qq-standalone.mjs'
+import { AURABOT_MODULE_VERSION } from './lib/aurabot-entry.mjs'
 
 export const name = 'dsh-meme-book'
 export const inject = ['tools']
@@ -23,15 +26,31 @@ const textOutput = {
 }
 
 export function apply(ctx, config = {}) {
+  config = config || {}
   const store = createStore(resolveDataDir(config))
   const rpcHandler = createRpcHandler(store)
   const llmRuntime = { llm: null, defaultModel: null }
+  const logger = ctx.logger || console
   const register = (definition) => ctx.tools.register({ ...definition, output: textOutput })
   const wrap = (fn) => async (args = {}) => {
     try { return await fn(args || {}) } catch (error) { return { ok: false, text: '梗本操作失败：' + String(error?.message || error) } }
   }
   const getService = (scope, key) => {
     try { return scope?.[key] ?? (typeof scope?.get === 'function' ? scope.get(key) : undefined) } catch { return undefined }
+  }
+  const learnOptions = () => ({
+    fetchImpl: typeof config.fetchImpl === 'function' ? config.fetchImpl : globalThis.fetch,
+    cookie: config.bilibiliCookie || process.env.DSH_MEME_BOOK_BILI_COOKIE || process.env.MEME_BOOK_BILI_COOKIE || '',
+    maxTranscriptChars: config.maxTranscriptChars,
+    extract: (material) => {
+      const llm = llmRuntime.llm || getService(ctx, 'llm')
+      const defaultModel = llmRuntime.defaultModel || getService(ctx, 'agentDefaultModel')
+      return runExtraction({ llm, defaultModel, material, maxOutputTokens: config.maxOutputTokens, timeoutMs: config.llmTimeoutMs })
+    },
+  })
+  const learnFromTarget = (target, { via } = {}) => {
+    logger.debug?.(`[dsh-meme-book] 从聊天学习路径 ${via || 'chat'}：${target}`)
+    return learn(store, { url: target }, learnOptions())
   }
 
   register({
@@ -105,16 +124,7 @@ export function apply(ctx, config = {}) {
       },
       additionalProperties: false,
     },
-    execute: wrap((args) => learn(store, args, {
-      fetchImpl: typeof config.fetchImpl === 'function' ? config.fetchImpl : globalThis.fetch,
-      cookie: config.bilibiliCookie || process.env.DSH_MEME_BOOK_BILI_COOKIE || process.env.MEME_BOOK_BILI_COOKIE || '',
-      maxTranscriptChars: config.maxTranscriptChars,
-      extract: (material) => {
-        const llm = llmRuntime.llm || getService(ctx, 'llm')
-        const defaultModel = llmRuntime.defaultModel || getService(ctx, 'agentDefaultModel')
-        return runExtraction({ llm, defaultModel, material, maxOutputTokens: config.maxOutputTokens, timeoutMs: config.llmTimeoutMs })
-      },
-    })),
+    execute: wrap((args) => learn(store, args, learnOptions())),
   })
 
   // Optional Host services: headless compositions with only `tools` can still
@@ -150,4 +160,43 @@ export function apply(ctx, config = {}) {
       }
     })
   }
+
+  // QQ integration. Preferred path: when Aurabot is installed, provision our
+  // own extension in its user-modules directory so its QQ channel calls the
+  // market plugin's tools/service/store. Existing legacy meme-book deployments
+  // are deliberately left untouched. Without Aurabot (or with mode:
+  // 'standalone'), an optional OneBot v11 listener handles owner-private chats
+  // directly. See README for the config keys.
+  const mode = config.mode || 'auto'
+  let bridge = null
+  let standalone = null
+  if (mode !== 'off' && mode !== 'standalone') {
+    bridge = provisionAurabotModule({
+      config,
+      logger,
+      moduleOptions: {
+        dataDir: store.dir,
+        autoLearn: config.autoLearn !== false,
+        autoDelayMs: config.autoDelayMs ?? 1400,
+        bilibiliCookie: config.bilibiliCookie || '',
+        maxTranscriptChars: config.maxTranscriptChars,
+        maxOutputTokens: config.maxOutputTokens,
+        injectTopK: config.injectTopK,
+        injectMaxChars: config.injectMaxChars,
+        version: AURABOT_MODULE_VERSION,
+      },
+    })
+    if (bridge.reason === 'write-failed') logger.warn?.('[dsh-meme-book] Aurabot 桥接写入失败：' + String(bridge.error?.message || bridge.error))
+  }
+  const aurabotHandlesQQ = ['installed', 'legacy-present', 'occupied', 'write-failed'].includes(bridge?.reason)
+  if (mode === 'standalone' || (mode === 'auto' && !aurabotHandlesQQ)) {
+    standalone = startStandaloneQQ({ config, logger, learnImpl: learnFromTarget })
+    if (standalone.active) logger.info?.('[dsh-meme-book] 独立 QQ 模式已启动（OneBot v11，仅主人私聊自动学梗/学梗命令）')
+    else if (config.qq?.enabled === true) logger.warn?.(`[dsh-meme-book] 独立 QQ 模式未启动：${standalone.reason}`)
+  }
+  const disposeChannels = () => {
+    try { standalone?.dispose?.() } catch (error) { logger.warn?.('[dsh-meme-book] 停止独立 QQ 模式失败：' + String(error?.message || error)) }
+    try { bridge?.dispose?.() } catch (error) { logger.warn?.('[dsh-meme-book] 停止 Aurabot 桥接失败：' + String(error?.message || error)) }
+  }
+  if (typeof ctx.effect === 'function') ctx.effect(() => disposeChannels, 'dsh-meme-book: QQ channels')
 }

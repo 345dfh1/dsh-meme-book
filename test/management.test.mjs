@@ -214,7 +214,7 @@ test('plugin registers the authenticated management RPC channel when Connection 
     tools: { register(def) { tools.set(def.name, def); return () => tools.delete(def.name) } },
     inject(names, callback) { injections.push(names); if (names.includes('connection')) callback(scoped) },
   }
-  plugin.apply(ctx, { dataDir: dir })
+  plugin.apply(ctx, { dataDir: dir, mode: 'off' })
   assert.ok(injections.some((names) => JSON.stringify(names) === JSON.stringify(['connection'])))
   assert.equal(channel, RPC_CHANNEL)
   assert.equal(typeof handler, 'function')
@@ -297,7 +297,7 @@ test('browser artifact registers a sidebar entry and main panel and exposes pure
 test('package manifest publishes the Host entry and browser client as one DSH bundle', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.name, 'dsh-meme-book')
-  assert.equal(manifest.version, '0.2.1')
+  assert.equal(manifest.version, '0.4.0')
   assert.equal(manifest.exports['.'], './index.js')
   assert.equal(manifest.exports['./client'], './client.js')
   assert.ok(manifest.files.includes('client.js'))

@@ -200,7 +200,7 @@ test('plugin registers five DSH tools and works through the public execute inter
   const tools = new Map()
   const disposers = []
   const ctx = { tools: { register(def) { tools.set(def.name, def); const dispose = () => tools.delete(def.name); disposers.push(dispose); return dispose } } }
-  plugin.apply(ctx, { dataDir: dir })
+  plugin.apply(ctx, { dataDir: dir, mode: 'off' })
   assert.deepEqual([...tools.keys()].sort(), ['meme_book_forget', 'meme_book_learn', 'meme_book_lookup', 'meme_book_stats', 'meme_book_teach'])
   for (const def of tools.values()) {
     assert.equal(def.parameters.type, 'object')

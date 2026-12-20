@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Add an Aurabot-first QQ bridge: when the Aurabot QQ plugin is present and this market plugin is loaded in DSH, provision a clearly marked `modules/dsh-meme-book/` user extension that reuses Aurabot's QQ channel while reading and writing the market plugin's own store.
+- In owner private chats, automatically learn up to two Bilibili targets from normal messages (after a short delay, without intercepting the chat) and support explicit `/学梗` / `/记梗` plus `/梗本` / `/梗库` / `/我的梗本`. Group chats and non-owners are ignored for auto-learning and cannot trigger writes through commands or tools.
+- Expose `meme_book` inside Aurabot for lookup, list/stats, learn, owner corrections and forgetting; inject matching market-store entries as optional context via `api.on('prompt')`, and respect owner/turn checks for mutations.
+- Leave existing legacy Aurabot `meme-book` deployments untouched: auto-provisioning skips when `modules/meme-book` already exists, never edits Aurabot source/configuration/credentials/old data, never overwrites a foreign module, and removes only its own marked bridge on unload.
+- Add a standalone OneBot v11 listener for installations without Aurabot (or when `mode: 'standalone'`): forward WebSocket events, HTTP or WS-echo actions, automatic reconnect, message-id dedupe, and owner-private-only replies. Configure via `qq.wsUrl` / `qq.ownerQQ` (plus optional `httpUrl` and tokens) or environment variables.
+- Upgrade to `0.4.0`, add integration tests for the shared channel, Aurabot entry/bridge, legacy protection and standalone QQ transport, and document all configuration and boundaries.
+
 ## 0.3.0
 
 - Add `meme_book_learn`: learn memes and slang from a Bilibili video URL/share text/BV/av id or from a pasted transcript.
