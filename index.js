@@ -80,7 +80,7 @@ export function apply(ctx, config = {}) {
 
   register({
     name: 'meme_book_stats',
-    description: '查看本地梗本有多少有效词条、已确认义项、待确认义项和本地数据文件位置。',
+    description: '查看本地梗本有多少有效词条、自动已确认义项、主人确认义项和本地数据文件位置。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     execute: wrap(() => stats(store)),
   })

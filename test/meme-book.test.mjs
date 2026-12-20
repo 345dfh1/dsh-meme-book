@@ -6,6 +6,7 @@ import path from 'node:path'
 import * as plugin from '../index.js'
 import { createStore, resolveDataDir } from '../lib/store.mjs'
 import { lookup, teach, forget, stats } from '../lib/service.mjs'
+import { applyTeaching, emptyBook, mergeExtraction, sanitizeBook, statsOf } from '../lib/core.mjs'
 
 function tempStore(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-meme-book-'))
@@ -80,6 +81,95 @@ test('invalid teach input is rejected without creating a data file', (t) => {
   assert.equal(teach(store, { term: '', meaning: 'x' }).ok, false)
   assert.equal(teach(store, { term: '测试梗', meaning: '' }).ok, false)
   assert.equal(fs.existsSync(store.file), false)
+})
+
+test('a single-source automatic sense is confirmed immediately and stays usable in lookup', (t) => {
+  const store = tempStore(t)
+  const book = store.load()
+  const source = { id: 'BV-single', title: '示例视频', learnedAt: '2026-12-20T00:00:00.000Z' }
+  const merged = mergeExtraction(book, { memes: [{ term: '示例梗', senses: [{ meaning: '这是在调侃对方爱接话，带轻松玩笑口气，不是正式批评。', strength: 'explicit', evidence: ['视频里的例子'] }] }] }, source)
+  assert.equal(merged.addedSenses, 1)
+  const sense = book.entries[0].senses[0]
+  assert.equal(sense.status, 'confirmed')
+  assert.equal(sense.sources.length, 1)
+  assert.equal(sense.sources[0].id, 'BV-single')
+  store.save(book)
+  const counts = stats(store).stats
+  assert.equal(counts.confirmed, 1)
+  assert.equal(counts.pending, 0)
+  assert.equal(counts.memeSenses, 1)
+  const found = lookup(store, { text: '示例梗' })
+  assert.equal(found.found, true)
+  assert.match(found.text, /已确认/)
+  assert.doesNotMatch(found.text, /待确认|多源确认|单源猜测/)
+  assert.match(stats(store).text, /自动已确认 1 个义项/)
+  assert.doesNotMatch(stats(store).text, /待确认|多源确认/)
+})
+
+test('automatic confirmation preserves every source and enables whole-word phonetic candidates', (t) => {
+  const store = tempStore(t)
+  const book = store.load()
+  const first = { id: 'BV-first', title: '第一个视频', learnedAt: '2026-12-20T00:00:00.000Z' }
+  const second = { id: 'BV-second', title: '第二个视频', learnedAt: '2026-12-20T01:00:00.000Z' }
+  const payload = { memes: [{ term: '傻鱼', aliases: ['啥鱼'], senses: [{ meaning: '表面写啥鱼，实际是谐音傻鱼，用来调侃对方犯傻，带玩笑语气。', strength: 'explicit' }] }] }
+  mergeExtraction(book, payload, first)
+  const result = mergeExtraction(book, payload, second)
+  assert.equal(result.addedSenses, 0)
+  assert.equal(result.updatedSenses, 1)
+  const sense = book.entries[0].senses[0]
+  assert.equal(sense.status, 'confirmed')
+  assert.deepEqual(sense.sources.map((s) => s.id).sort(), ['BV-first', 'BV-second'])
+  store.save(book)
+  assert.equal(stats(store).stats.confirmed, 1)
+  const phonetic = lookup(store, { text: '他刚才说沙鱼' })
+  assert.equal(phonetic.found, true)
+  assert.match(phonetic.text, /同音候选·不是字面命中/)
+})
+
+test('legacy pending senses load as confirmed without losing sources while owner-confirmed stays highest priority', () => {
+  const legacy = {
+    version: 1,
+    entries: [
+      {
+        id: 'm_legacy', term: '旧梗', status: 'active', aliases: [], category: '',
+        senses: [{
+          id: 's_legacy', kind: 'meme', status: 'pending', strength: 'contextual',
+          meaning: '旧版把单视频自动学来的义项标成待确认，这里保留测试原意。', usage: '', origin: '', examples: [], avoidWhen: [],
+          sources: [{ id: 'BV-old', kind: 'video', title: '旧视频', learnedAt: '2026-12-01T00:00:00.000Z', evidence: ['旧证据'] }],
+        }],
+      },
+      {
+        id: 'm_owner', term: '主人梗', status: 'active', aliases: [], category: '',
+        senses: [
+          { id: 's_owner', kind: 'owner', status: 'owner-confirmed', meaning: '主人纠正过的最高优先解释。', sources: [{ id: 'owner', kind: 'owner' }] },
+          { id: 's_old_auto', kind: 'meme', status: 'pending', meaning: '自动学来的旧解释。', sources: [{ id: 'BV-other', kind: 'video' }] },
+        ],
+      },
+    ],
+    sources: {}, stats: {},
+  }
+  const clean = sanitizeBook(JSON.parse(JSON.stringify(legacy)))
+  const [auto, mixed] = clean.entries
+  assert.equal(auto.senses[0].status, 'confirmed')
+  assert.equal(auto.senses[0].sources.length, 1)
+  assert.equal(auto.senses[0].sources[0].id, 'BV-old')
+  assert.deepEqual(auto.senses[0].sources[0].evidence, ['旧证据'])
+  assert.equal(mixed.senses[0].status, 'owner-confirmed')
+  assert.equal(mixed.senses[1].status, 'confirmed')
+  const counts = statsOf(clean)
+  assert.equal(counts.pending, 0)
+  assert.equal(counts.confirmed, 2)
+  assert.equal(counts.owner, 1)
+  const taught = applyTeaching(clean, { term: '旧梗', correction: '主人现在明确纠正：这是反讽，不是真的骂人傻。' })
+  assert.equal(taught.ok, true)
+  const entry = clean.entries.find((e) => e.term === '旧梗')
+  assert.equal(entry.senses.filter((s) => s.status !== 'reference' && s.status !== 'superseded').length, 1)
+  assert.equal(entry.senses.find((s) => s.status === 'owner-confirmed').strength, 'owner')
+  assert.equal(entry.senses.find((s) => s.id === 's_legacy').status, 'superseded')
+  const afterTeaching = statsOf(clean)
+  assert.equal(afterTeaching.pending, 0)
+  assert.equal(afterTeaching.owner, 2)
+  assert.equal(afterTeaching.confirmed, 1)
 })
 
 test('store persists across instances and keeps a .bak on overwrite', (t) => {
