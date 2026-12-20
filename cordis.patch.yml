@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-meme-book
+      name: dsh-meme-book
+      config: {}

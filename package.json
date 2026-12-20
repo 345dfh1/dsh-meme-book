@@ -1,0 +1,50 @@
+{
+  "name": "dsh-meme-book",
+  "version": "0.1.0",
+  "description": "本地优先的中文梗本插件：让 DSH 记住、区分并尊重谐音梗、黑话和网络流行语的原意、语气与禁忌语境。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "meme",
+    "slang",
+    "chinese",
+    "local-first"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "lib",
+    "vendor",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/345dfh1/dsh-meme-book.git"
+  },
+  "homepage": "https://github.com/345dfh1/dsh-meme-book#readme",
+  "bugs": {
+    "url": "https://github.com/345dfh1/dsh-meme-book/issues"
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check lib/service.mjs && node --check lib/store.mjs && node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
