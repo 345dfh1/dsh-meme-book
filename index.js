@@ -1,5 +1,6 @@
 import { createStore, resolveDataDir } from './lib/store.mjs'
 import { forget, lookup, stats, teach } from './lib/service.mjs'
+import { createRpcHandler, RPC_CHANNEL } from './lib/rpc.mjs'
 
 export const name = 'dsh-meme-book'
 export const inject = ['tools']
@@ -22,6 +23,7 @@ const textOutput = {
 
 export function apply(ctx, config = {}) {
   const store = createStore(resolveDataDir(config))
+  const rpcHandler = createRpcHandler(store)
   const register = (definition) => ctx.tools.register({ ...definition, output: textOutput })
   const wrap = (fn) => async (args = {}) => {
     try { return fn(args || {}) } catch (error) { return { ok: false, text: '梗本操作失败：' + String(error?.message || error) } }
@@ -84,4 +86,22 @@ export function apply(ctx, config = {}) {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     execute: wrap(() => stats(store)),
   })
+
+  // Optional Host Connection channel for the visual management page. Keeping
+  // this optional preserves headless/CLI compositions where only tools exist.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection'], (scoped) => {
+      let connection
+      try {
+        connection = scoped.connection ?? (typeof scoped.get === 'function' ? scoped.get('connection') : undefined)
+      } catch {
+        connection = undefined
+      }
+      if (!connection || typeof connection.rpc?.handle !== 'function') return
+      const dispose = connection.rpc.handle(RPC_CHANNEL, rpcHandler)
+      if (typeof scoped.effect === 'function') {
+        scoped.effect(() => dispose, 'dsh-meme-book: management RPC')
+      }
+    })
+  }
 }

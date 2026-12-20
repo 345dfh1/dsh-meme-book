@@ -1,6 +1,6 @@
 {
   "name": "dsh-meme-book",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "本地优先的中文梗本插件：让 DSH 记住、区分并尊重谐音梗、黑话和网络流行语的原意、语气与禁忌语境。",
   "keywords": [
     "dsh",
@@ -15,14 +15,17 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "lib",
     "vendor",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "NOTICE.md"
   ],
@@ -40,11 +43,19 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test",
-    "check": "node --check index.js && node --check lib/service.mjs && node --check lib/store.mjs && node --test"
+    "check": "node --check index.js && node --check client.js && node --check lib/service.mjs && node --check lib/store.mjs && node --check lib/core.mjs && node --check lib/manage.mjs && node --check lib/rpc.mjs && node --test"
   },
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   }
 }
