@@ -5,9 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { createStore } from '../lib/store.mjs'
+import { parseExtraction } from '../lib/core.mjs'
 import { learn, lookup, stats } from '../lib/service.mjs'
 import { fetchVideoSource, parseVideoRef, wbiSign } from '../lib/bilibili.mjs'
-import { EXTRACTION_SYSTEM, buildMaterial, collectText, runExtraction } from '../lib/extract.mjs'
+import { EXTRACTION_SYSTEM, EXTRACTION_SYSTEM_COMPACT, DEFAULT_MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CAP, buildMaterial, collectText, runExtraction } from '../lib/extract.mjs'
 
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const keys = { img_url: 'https://i0.hdslb.com/bfs/wbi/' + 'a'.repeat(32) + '.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/' + 'b'.repeat(32) + '.png' }
@@ -110,7 +111,8 @@ test('LLM extraction uses current default model and consumes DSH text-delta chun
   const defaultModel = { currentSelection: () => ({ provider: 'provider-test', model: 'model-test', reasoningEffort: 'high' }) }
   const raw = await runExtraction({ llm, defaultModel, material: '测试材料', maxOutputTokens: 99999 })
   assert.equal(raw, '{"memes":[]}')
-  assert.deepEqual(configSeen, { provider: 'provider-test', model: 'model-test', maxTokens: 4000 })
+  assert.deepEqual(configSeen, { provider: 'provider-test', model: 'model-test', maxTokens: MAX_OUTPUT_TOKENS_CAP })
+  assert.ok(DEFAULT_MAX_OUTPUT_TOKENS > 4000)
   assert.equal(controlsSeen.temperature, 0.15)
   assert.equal(optionsSeen.system, EXTRACTION_SYSTEM)
   assert.equal(optionsSeen.purpose, 'meme-book-learning')
@@ -120,6 +122,98 @@ test('LLM extraction uses current default model and consumes DSH text-delta chun
   assert.throws(() => collectText([{ type: 'finish', reason: { type: 'error', error: { message: 'bad model' } } }]), /bad model/)
   await assert.rejects(() => runExtraction({ llm: null, defaultModel, material: 'x' }), /没有可用的模型调用服务/)
   await assert.rejects(() => runExtraction({ llm, defaultModel: { currentSelection: () => null }, material: 'x' }), /没有读到当前默认模型/)
+})
+
+test('output truncation is explicit for DSH streams and compact retry uses a smaller answer contract', async () => {
+  assert.throws(
+    () => collectText([{ type: 'text-delta', text: '{"memes":[' }, { type: 'finish', reason: { type: 'length' } }]),
+    (error) => error.code === 'MEME_OUTPUT_TRUNCATED',
+  )
+  assert.throws(
+    () => collectText([{ type: 'finish', reason: { kind: 'max_tokens' } }]),
+    (error) => error.code === 'MEME_OUTPUT_TRUNCATED',
+  )
+  assert.throws(
+    () => collectText([{ type: 'finish', reason: 'length' }]),
+    (error) => error.code === 'MEME_OUTPUT_TRUNCATED',
+  )
+  let seen
+  const llm = {
+    prepareCall: async (config, _signal, configure) => ({
+      config: { ...config, ...configure({ ...config }, { id: 'model-info' }) },
+      stream: async function* (options) {
+        seen = options
+        yield { type: 'text-delta', index: 0, text: '{"memes":[' }
+        yield { type: 'finish', reason: { type: 'length' } }
+      },
+    }),
+  }
+  const defaultModel = { currentSelection: () => ({ provider: 'provider-test', model: 'model-test', reasoningEffort: 'low' }) }
+  await assert.rejects(
+    () => runExtraction({ llm, defaultModel, material: '测试材料' }),
+    (error) => error.code === 'MEME_OUTPUT_TRUNCATED',
+  )
+  assert.equal(seen.system, EXTRACTION_SYSTEM)
+  assert.ok(seen.maxTokens > 4000)
+  await assert.rejects(
+    () => runExtraction({ llm, defaultModel, material: '测试材料', compact: true }),
+    (error) => error.code === 'MEME_OUTPUT_TRUNCATED',
+  )
+  assert.equal(seen.system, EXTRACTION_SYSTEM_COMPACT)
+  assert.ok(EXTRACTION_SYSTEM_COMPACT.startsWith(EXTRACTION_SYSTEM))
+  assert.throws(() => parseExtraction('{"memes":[{"term":"半截'), (error) => error.code === 'MEME_OUTPUT_TRUNCATED')
+  assert.equal(parseExtraction('{"memes":[]}').memes.length, 0)
+})
+
+test('learning retries a truncated extraction compactly and never writes partial JSON', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-meme-truncated-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createStore(dir)
+  const transcript = '完整梗就是夸人很有条理，例句：你真是完整梗。'
+  const partial = '{"memes":[{"term":"半截梗","senses":[{"meaning":"还没写完'
+  const valid = '{"memes":[{"term":"完整梗","category":"夸赞","senses":[{"meaning":"夸人做事很有条理","examples":["你真是完整梗"],"evidence":["完整梗就是夸人很有条理"],"strength":"explicit"}]}]}'
+  const calls = []
+  const saved = await learn(store, { transcript }, {
+    extract: async (_material, options = {}) => {
+      calls.push(options)
+      return calls.length === 1 ? partial : valid
+    },
+  })
+  assert.equal(saved.ok, true)
+  assert.equal(saved.learned, 1)
+  assert.deepEqual(calls, [{ compact: false, attempt: 0 }, { compact: true, attempt: 1 }])
+  assert.equal(store.load().entries.some((entry) => entry.term === '完整梗'), true)
+
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-meme-still-truncated-'))
+  t.after(() => fs.rmSync(dir2, { recursive: true, force: true }))
+  const store2 = createStore(dir2)
+  const attempts = []
+  const rejected = await learn(store2, { transcript }, {
+    extract: async (_material, options = {}) => { attempts.push(options.compact); return partial },
+  })
+  assert.equal(rejected.ok, false)
+  assert.deepEqual(attempts, [false, true])
+  assert.match(rejected.text, /被截断或不是合法的梗本 JSON/)
+  assert.equal(fs.existsSync(store2.file), false)
+
+  const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-meme-length-error-'))
+  t.after(() => fs.rmSync(dir3, { recursive: true, force: true }))
+  const store3 = createStore(dir3)
+  const modes = []
+  const recovered = await learn(store3, { transcript }, {
+    extract: async (_material, options = {}) => {
+      modes.push(options.compact)
+      if (!options.compact) {
+        const error = new Error('model hit max_tokens')
+        error.code = 'MEME_OUTPUT_TRUNCATED'
+        throw error
+      }
+      return valid
+    },
+  })
+  assert.equal(recovered.ok, true)
+  assert.equal(recovered.learned, 1)
+  assert.deepEqual(modes, [false, true])
 })
 
 test('transcript learning preserves original stance, status, aliases, sources and is idempotent', async (t) => {
@@ -224,9 +318,11 @@ test('learning retries malformed JSON once, and rejects empty, invalid, failing 
   assert.match(retried.text, /没有提炼出足够可靠/)
   assert.equal(fs.existsSync(store.file), false)
   calls = 0
-  const invalid = await learn(store, { transcript }, { extract: async () => { calls++; return 'never valid' } })
+  const retryModes = []
+  const invalid = await learn(store, { transcript }, { extract: async (_material, options = {}) => { calls++; retryModes.push(options.compact); return 'never valid' } })
   assert.equal(invalid.ok, false)
   assert.equal(calls, 2)
+  assert.deepEqual(retryModes, [false, false])
   assert.match(invalid.text, /不是合法的梗本 JSON/)
   assert.equal(fs.existsSync(store.file), false)
   const failed = await learn(store, { transcript }, { extract: async () => { throw new Error('模拟模型超时') } })

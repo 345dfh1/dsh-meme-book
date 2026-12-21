@@ -1,6 +1,6 @@
 {
   "name": "dsh-meme-book",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "本地优先的中文梗本插件：分层私有词库、可选回复风格、群友投稿审核、社区词库包导入，支持从 B 站视频字幕或逐字稿学习并在 DSH / QQ 中按语境参考。",
   "keywords": [
     "dsh",

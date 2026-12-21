@@ -69,10 +69,10 @@ export function apply(ctx, config = {}) {
     fetchImpl: typeof config.fetchImpl === 'function' ? config.fetchImpl : globalThis.fetch,
     cookie: config.bilibiliCookie || process.env.DSH_MEME_BOOK_BILI_COOKIE || process.env.MEME_BOOK_BILI_COOKIE || '',
     maxTranscriptChars: config.maxTranscriptChars,
-    extract: (material) => {
+    extract: (material, options = {}) => {
       const llm = llmRuntime.llm || getService(ctx, 'llm')
       const defaultModel = llmRuntime.defaultModel || getService(ctx, 'agentDefaultModel')
-      return runExtraction({ llm, defaultModel, material, maxOutputTokens: config.maxOutputTokens, timeoutMs: config.llmTimeoutMs })
+      return runExtraction({ llm, defaultModel, material, maxOutputTokens: config.maxOutputTokens, timeoutMs: config.llmTimeoutMs, compact: Boolean(options.compact) })
     },
   })
   const learnFromTarget = (target, { via } = {}) => {

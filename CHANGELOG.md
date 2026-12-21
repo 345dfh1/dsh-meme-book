@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Fix Bilibili video learning stalling on reasoning models such as DeepSeek Flash: the extraction budget is no longer capped at 3,200/4,000 tokens. The default is now 12,000 output tokens (configurable `maxOutputTokens`, 1,200–32,768), leaving enough room for reasoning plus the final JSON without silently dropping the learned memes.
+- Treat a length-limited model finish explicitly as truncation. If the first result is empty, exhausted, or visibly incomplete JSON, retry once with a smaller high-confidence answer contract (`EXTRACTION_SYSTEM_COMPACT`); ordinary malformed output still keeps its original single retry. Partial JSON is never written to the library, and the final error explains that the output may have been truncated.
+- Apply the same defaults and compact retry to DSH-native learning and the Aurabot QQ bridge. Add 3 regression tests; full suite 47/47 passing.
+- Make the generated Aurabot bridge load its small runtime graph from its own versioned snapshot instead of the live package folder, so Aurabot hot reloads actually pick up the new extraction code rather than Node's cached old modules.
+
 ## 0.6.0
 
 - Add **layered meme scopes**: shared public entries plus isolated private scopes for QQ groups/private chats (`qq:group:*`, `qq:private:*`) and DSH workspaces/sessions (`dsh:workspace:*`, `dsh:session:*`). Lookup/stats/auto-reference merge only public + the current scope; same-name local entries shadow public ones. DSH tools default to the current workspace and require explicit `scope=global` for public edits; QQ tools and commands use the current chat's scope. Existing entries remain public.

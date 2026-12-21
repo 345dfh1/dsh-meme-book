@@ -8,6 +8,7 @@ import { createMemeChannel, extractBiliTargets, parseLearnCommand } from '../lib
 import { createAurabotModule, AURABOT_MODULE_ID, AURABOT_MODULE_VERSION } from '../lib/aurabot-entry.mjs'
 import { provisionAurabotModule, resolveAurabotModulesDir } from '../lib/aurabot-bridge.mjs'
 import { startStandaloneQQ, resolveQQConfig, messageTextOf } from '../lib/qq-standalone.mjs'
+import { EXTRACTION_SYSTEM, EXTRACTION_SYSTEM_COMPACT, DEFAULT_MAX_OUTPUT_TOKENS } from '../lib/extract.mjs'
 
 const BV1 = 'BV1GJ411x7h7'
 const BV2 = 'BV1xx411c7mD'
@@ -186,6 +187,45 @@ test('Aurabot entry registers owner-only commands/tools and serves the market st
   for (const fn of disposers) fn()
 })
 
+test('Aurabot production extraction gives the model enough room and retries truncated output compactly', async (t) => {
+  const dir = tempDir(t, 'dsh-meme-aura-llm-')
+  const json = (data) => ({ ok: true, status: 200, json: async () => data })
+  const keys = { img_url: 'https://i0.hdslb.com/bfs/wbi/' + 'a'.repeat(32) + '.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/' + 'b'.repeat(32) + '.png' }
+  const fetchImpl = async (rawUrl) => {
+    const url = String(rawUrl)
+    if (url.includes('/x/web-interface/nav')) return json({ code: -101, message: '未登录', data: { wbi_img: keys } })
+    if (url.includes('/x/web-interface/wbi/view')) return json({ code: 0, data: {
+      bvid: BV1, aid: 1, cid: 1001, title: '《完整梗测试》', desc: '介绍完整梗。', duration: 30, owner: { name: '测试作者' },
+      pages: [{ cid: 1001, part: '正片' }],
+    } })
+    if (url.includes('/x/tag/archive/tags')) return json({ code: 0, data: [{ tag_name: '梗百科' }] })
+    if (url.includes('/x/player/wbi/v2')) return json({ code: 0, data: { need_login_subtitle: false, subtitle: { subtitles: [{ lan: 'ai-zh', lan_doc: '中文（自动生成）', subtitle_url: '//aisubtitle.hdslb.com/test.json' }] } } })
+    if (url === 'https://aisubtitle.hdslb.com/test.json') return json({ body: [{ content: '完整梗就是夸人很有条理，例句：你真是完整梗。' }] })
+    throw new Error('unexpected fixture URL: ' + url)
+  }
+  const asked = []
+  const partial = '{"memes":[{"term":"半截梗","senses":[{"meaning":"还没写完'
+  const valid = '{"memes":[{"term":"完整梗","category":"夸赞","senses":[{"meaning":"夸人做事很有条理","examples":["你真是完整梗"],"evidence":["完整梗就是夸人很有条理"],"strength":"explicit"}]}]}'
+  const moduleDef = createAurabotModule({ dataDir: dir, autoLearn: false, fetchImpl, maxOutputTokens: 16000 })
+  const instance = moduleDef.setup({
+    on() {}, command() {}, rule() {}, defineTool(def) { return def }, tool() {}, isOwner: () => true, core: { hub: {} },
+    ask: async (options) => { asked.push(options); return asked.length === 1 ? partial : valid },
+    log: { info() {}, warn() {}, debug() {} }, onDispose() {},
+  })
+  const result = await instance.learn('BV1GJ411x7h7')
+  assert.equal(result.ok, true)
+  assert.equal(result.learned, 1)
+  assert.equal(asked.length, 2)
+  assert.equal(asked[0].maxTokens, 16000)
+  assert.ok(asked[0].maxTokens > 4000)
+  assert.equal(asked[0].temperature, 0.15)
+  assert.equal(asked[0].system, EXTRACTION_SYSTEM)
+  assert.equal(asked[1].maxTokens, asked[0].maxTokens)
+  assert.equal(asked[1].system, EXTRACTION_SYSTEM_COMPACT)
+  assert.ok(DEFAULT_MAX_OUTPUT_TOKENS > 4000)
+  assert.equal(instance.store.load().entries.some((entry) => entry.term === '完整梗'), true)
+})
+
 test('Aurabot bridge respects legacy/foreign modules, installs only its own module, and removes it on dispose', async (t) => {
   const root = tempDir(t, 'dsh-meme-bridge-')
   const modules = path.join(root, 'modules')
@@ -215,12 +255,15 @@ test('Aurabot bridge respects legacy/foreign modules, installs only its own modu
   assert.equal(installed.target, path.join(cleanModules, 'dsh-meme-book'))
   const generated = fs.readFileSync(path.join(installed.target, 'index.mjs'), 'utf8')
   assert.match(generated, /createAurabotModule/)
+  assert.match(generated, /\.\/runtime\/lib\/aurabot-entry\.mjs/)
   assert.match(generated, /dsh-meme-book/)
   assert.ok(fs.existsSync(path.join(installed.target, '.dsh-meme-book-bridge.json')))
+  assert.ok(fs.existsSync(path.join(installed.target, 'runtime', 'lib', 'extract.mjs')))
+  assert.ok(fs.existsSync(path.join(installed.target, 'runtime', 'vendor', 'pinyin', 'index.mjs')))
   const loaded = await import(pathToFileURL(path.join(installed.target, 'index.mjs')).href + '?t=' + Date.now())
   assert.equal(loaded.default.id, 'dsh-meme-book')
   assert.equal(loaded.default.api, 1)
-  assert.equal(loaded.default.version, '0.6.0')
+  assert.equal(loaded.default.version, AURABOT_MODULE_VERSION)
   const again = provisionAurabotModule({ config: cleanConfig, moduleOptions: { dataDir: config.dataDir, autoDelayMs: 1 } })
   assert.equal(again.installed, true)
   assert.equal(again.changed, false)
