@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0
+
+- Add **layered meme scopes**: shared public entries plus isolated private scopes for QQ groups/private chats (`qq:group:*`, `qq:private:*`) and DSH workspaces/sessions (`dsh:workspace:*`, `dsh:session:*`). Lookup/stats/auto-reference merge only public + the current scope; same-name local entries shadow public ones. DSH tools default to the current workspace and require explicit `scope=global` for public edits; QQ tools and commands use the current chat's scope. Existing entries remain public.
+- Add **reply style presets**: `balanced` (default, 接梗优先), `playful` (玩梗优先), `minimal` (少用梗). Global default with per-scope overrides in the management page/RPC (`setStyle` / `clearStyle`) and via new DSH tool `meme_book_style` or owner QQ command `/梗风`; DSH precedence is session > workspace > global. Styles affect automatic-reference tone guidance only, never facts or permissions.
+- Add **group contribution review workflow**: any QQ group member can use `/补梗`, `/投稿`, `/纠错` to submit a candidate; only trusted owner review in the new 投稿审核 tab can approve (optionally edited) or reject it. Pending contributions are stored separately, capped and deduplicated, never directly modify entries, and cannot overwrite owner-confirmed meanings; approved group candidates go only into that group scope.
+- Add optional **community lexicon pack import**: strict JSON pack validation (`dsh-meme-book-pack` v1, explicit license, bounded size/count), read-only preview, partial import limited to missing public entries, private-name/alias collision protection, reversible removal of untouched pack entries, and preservation/detachment of locally edited entries on updates. No third-party data is bundled or auto-downloaded.
+- Extend the management UI with 公共词条 / 回复风格 / 投稿审核 / 社区词库包 tabs and authenticated RPCs for styles, review and pack operations; update Aurabot/standalone QQ integration and docs. Version 0.6.0 adds 4 tests; full suite 44/44 passing.
+
+## 0.5.0
+
+- Add a **default-off shared switch for automatic meme references** (`自动接梗参考`) on the management overview page and through `setAutoInject` RPC. DSH and the Aurabot QQ prompt hook read the same `settings.json`; missing or malformed settings fail closed. Switching it never modifies the library, runs extraction, calls a model, or touches the network.
+- When enabled, DSH registers a `systemPrompt` section that inspects only the latest user text, while the QQ bridge's prompt hook reads the current chat text. Local matching returns at most a small, budgeted reference block (default 2 entries / 1200 characters, hard-capped; DSH 4000 / QQ 2000). Owner-confirmed senses come first with usage and tone before meaning and examples; ordinary chat omits sources. Video-learned senses work as reference only with concrete evidence; thin low-heat entries and whole-word phonetic candidates appear only when the user explicitly asks about the meme. Pure laughter or agreement reactions do not trigger it.
+- Clarify that ordinary chat does not volunteer origin, keep the prompt instruction not to force a meme or mention the book, and document the conservative tiers, data format, manual-tool behavior, and boundaries.
+- Extend tests for the shared switch, RPC, persistence and fail-closed behavior, owner/video/low-heat/phonetic gating, small-talk skipping, origin detail, character budget, and DSH `systemPrompt` integration. Existing Aurabot deployments and libraries remain untouched.
+
 ## 0.4.0
 
 - Add an Aurabot-first QQ bridge: when the Aurabot QQ plugin is present and this market plugin is loaded in DSH, provision a clearly marked `modules/dsh-meme-book/` user extension that reuses Aurabot's QQ channel while reading and writing the market plugin's own store.

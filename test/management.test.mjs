@@ -49,6 +49,8 @@ test('management RPC rejects unknown methods and malformed input without writing
   const unknown = await handle('drop-database', {})
   assert.equal(unknown.ok, false)
   assert.equal(unknown.error.code, 'bad-request')
+  // DSH's Web Connection rejects an error envelope without a details record.
+  assert.deepEqual(unknown.error.details, {})
 
   const missing = await handle('save', { term: '', senses: [] })
   assert.equal(missing.ok, true)
@@ -218,7 +220,7 @@ test('plugin registers the authenticated management RPC channel when Connection 
   assert.ok(injections.some((names) => JSON.stringify(names) === JSON.stringify(['connection'])))
   assert.equal(channel, RPC_CHANNEL)
   assert.equal(typeof handler, 'function')
-  assert.equal(tools.size, 5)
+  assert.equal(tools.size, 6)
   const saved = await handler('save', draftExample)
   assert.equal(saved.ok, true)
   assert.equal(saved.value.ok, true)
@@ -297,7 +299,7 @@ test('browser artifact registers a sidebar entry and main panel and exposes pure
 test('package manifest publishes the Host entry and browser client as one DSH bundle', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.name, 'dsh-meme-book')
-  assert.equal(manifest.version, '0.4.0')
+  assert.equal(manifest.version, '0.6.0')
   assert.equal(manifest.exports['.'], './index.js')
   assert.equal(manifest.exports['./client'], './client.js')
   assert.ok(manifest.files.includes('client.js'))

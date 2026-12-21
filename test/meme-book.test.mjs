@@ -193,7 +193,7 @@ test('explicit dataDir wins; default is under DSH_HOME/plugins-data', () => {
   }
 })
 
-test('plugin registers five DSH tools and works through the public execute interface', async (t) => {
+test('plugin registers six DSH tools and works through the public execute interface', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-meme-book-plugin-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   assert.deepEqual(plugin.inject, ['tools'])
@@ -201,7 +201,7 @@ test('plugin registers five DSH tools and works through the public execute inter
   const disposers = []
   const ctx = { tools: { register(def) { tools.set(def.name, def); const dispose = () => tools.delete(def.name); disposers.push(dispose); return dispose } } }
   plugin.apply(ctx, { dataDir: dir, mode: 'off' })
-  assert.deepEqual([...tools.keys()].sort(), ['meme_book_forget', 'meme_book_learn', 'meme_book_lookup', 'meme_book_stats', 'meme_book_teach'])
+  assert.deepEqual([...tools.keys()].sort(), ['meme_book_forget', 'meme_book_learn', 'meme_book_lookup', 'meme_book_stats', 'meme_book_style', 'meme_book_teach'])
   for (const def of tools.values()) {
     assert.equal(def.parameters.type, 'object')
     assert.equal(def.parameters.additionalProperties, false)

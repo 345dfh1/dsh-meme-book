@@ -127,6 +127,20 @@ window.__ModuleLoader__.load({
 .mbk-stat b{color:var(--dsw-alias-label-primary);font-size:13px}
 .mbk-local{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:11px;color:var(--dsw-alias-label-secondary);font-size:12px}
 .mbk-local code{padding:2px 7px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;overflow-wrap:anywhere}
+.mbk-auto{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--dsw-alias-border-l1)}
+.mbk-auto-text{flex:1 1 420px;min-width:0}
+.mbk-auto-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mbk-auto-state{padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1.6}
+.mbk-auto-on{background:color-mix(in srgb,#2b8a78 14%,var(--dsw-alias-bg-layer-1));color:color-mix(in srgb,#1e7565 82%,var(--dsw-alias-label-primary))}
+.mbk-auto-desc{margin-top:5px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.7}
+.mbk-switch{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none}
+.mbk-switch input{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mbk-switch-track{position:relative;display:inline-block;width:36px;height:20px;border-radius:999px;background:var(--dsw-alias-border-l1);transition:background .15s}
+.mbk-switch-thumb{position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .15s}
+.mbk-switch input:checked + .mbk-switch-track{background:var(--dsw-alias-brand-primary)}
+.mbk-switch input:checked + .mbk-switch-track .mbk-switch-thumb{transform:translateX(16px)}
+.mbk-switch input:focus-visible + .mbk-switch-track{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.mbk-switch input:disabled + .mbk-switch-track{opacity:.55}
 .mbk-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .mbk-search-wrap{position:relative;flex:1 1 280px;min-width:220px}
 .mbk-search{width:100%;height:42px;padding:0 40px 0 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px}
@@ -325,6 +339,7 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null)
       const [loading, setLoading] = useState(true)
       const [busy, setBusy] = useState(false)
+      const [autoSaving, setAutoSaving] = useState(false)
       const [error, setError] = useState('')
       const [notice, setNotice] = useState(null)
       const [query, setQuery] = useState('')
@@ -332,6 +347,16 @@ window.__ModuleLoader__.load({
       const [expandedId, setExpandedId] = useState('')
       const [editing, setEditing] = useState(null)
       const [deletingId, setDeletingId] = useState('')
+      const [section, setSection] = useState('entries')
+      const [socialBusy, setSocialBusy] = useState(false)
+      const [styleScope, setStyleScope] = useState('global')
+      const [styleValue, setStyleValue] = useState('balanced')
+      const [reviewEditId, setReviewEditId] = useState('')
+      const [reviewDraft, setReviewDraft] = useState({ meaning: '', usage: '', origin: '', note: '' })
+      const [reviewFilter, setReviewFilter] = useState('pending')
+      const [packText, setPackText] = useState('')
+      const [packReplace, setPackReplace] = useState(false)
+      const [packPreview, setPackPreview] = useState(null)
       const editorRef = useRef(null)
       const mounted = useRef(true)
 
@@ -342,6 +367,12 @@ window.__ModuleLoader__.load({
           updatedAt: result.updatedAt || '',
           stats: result.stats || {},
           dataFile: result.dataFile || '',
+          settings: { autoInject: result.settings?.autoInject === true },
+          styles: result.styles || { global: 'balanced', presets: [] },
+          scopes: Array.isArray(result.scopes) ? result.scopes : [],
+          contributions: Array.isArray(result.contributions) ? result.contributions : [],
+          pendingContributions: Number(result.pendingContributions || 0),
+          packs: Array.isArray(result.packs) ? result.packs : [],
         })
         setError('')
       }
@@ -383,6 +414,52 @@ window.__ModuleLoader__.load({
       const fetchLibrary = async () => {
         const result = await rpcCall(connection, 'list', {})
         applyLibrary(result)
+      }
+
+      const runSocial = async (method, payload, fallback) => {
+        if (socialBusy) return null
+        setSocialBusy(true)
+        setNotice(null)
+        try {
+          const result = await rpcCall(connection, method, payload)
+          if (!result || result.ok !== true) {
+            setNotice({ kind: 'error', text: (result && (result.text || result.message)) || fallback || '操作没有完成' })
+            return null
+          }
+          setNotice({ kind: 'ok', text: result.text || result.message || fallback || '已完成' })
+          try {
+            await fetchLibrary()
+          } catch (err) {
+            setError('操作已完成，但刷新面板失败：' + messageOf(err))
+          }
+          return result
+        } catch (err) {
+          setNotice({ kind: 'error', text: (fallback || '操作失败') + '：' + messageOf(err) })
+          return null
+        } finally {
+          setSocialBusy(false)
+        }
+      }
+
+      const toggleAutoInject = async () => {
+        if (autoSaving || busy || !data) return
+        const next = !(data.settings?.autoInject === true)
+        setAutoSaving(true)
+        setNotice(null)
+        try {
+          const result = await rpcCall(connection, 'setAutoInject', { enabled: next })
+          if (!result || result.ok !== true) {
+            setNotice({ kind: 'error', text: (result && result.text) || '切换自动接梗参考失败' })
+            return
+          }
+          const enabled = result.autoInject === true
+          setData((prev) => prev ? Object.assign({}, prev, { settings: Object.assign({}, prev.settings || {}, { autoInject: enabled }) }) : prev)
+          setNotice({ kind: 'ok', text: result.text || (enabled ? '已开启自动接梗参考' : '已关闭自动接梗参考') })
+        } catch (err) {
+          setNotice({ kind: 'error', text: '切换自动接梗参考失败：' + messageOf(err) })
+        } finally {
+          setAutoSaving(false)
+        }
       }
 
       const refresh = async () => {
@@ -604,6 +681,150 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'mbk-btn mbk-btn-danger mbk-btn-sm', disabled: busy, onClick: () => { setNotice(null); setExpandedId(''); if (editing && editing.id === entry.id) setEditing(null); setDeletingId(entry.id) } }, '删除整条'))))
       }
 
+      const presets = data?.styles?.presets || []
+      const scopes = data?.scopes || []
+      const contributions = data?.contributions || []
+      const selectedScope = scopes.find((item) => item.id === styleScope) || scopes[0] || { id: 'global', label: '全局公共', style: data?.styles?.global || 'balanced' }
+      const pickStyleScope = (id) => {
+        setStyleScope(id)
+        const found = scopes.find((item) => item.id === id)
+        setStyleValue(id === 'global' ? (data?.styles?.global || 'balanced') : ((found && (found.override || found.style)) || data?.styles?.global || 'balanced'))
+      }
+      const saveStyle = () => runSocial('setStyle', { scopeId: styleScope, style: styleValue }, '回复风格已保存')
+      const clearStyle = () => runSocial('clearStyle', { scopeId: styleScope }, '已恢复跟随全局')
+      const resetReview = () => { setReviewEditId(''); setReviewDraft({ meaning: '', usage: '', origin: '', note: '' }) }
+      const reviewContribution = async (item, action, edited) => {
+        const payload = { id: item.id, action, edits: {}, note: edited ? reviewDraft.note : '' }
+        if (edited) payload.edits = { meaning: reviewDraft.meaning, usage: reviewDraft.usage, origin: reviewDraft.origin }
+        const result = await runSocial('reviewContribution', payload, action === 'reject' ? '已驳回投稿' : '审核完成')
+        if (result && result.ok === true) resetReview()
+      }
+      const previewCommunityPack = async () => {
+        if (!String(packText || '').trim()) {
+          setNotice({ kind: 'error', text: '先粘贴词库包 JSON，或选择一个 .json 文件。' })
+          return
+        }
+        setPackPreview(null)
+        const result = await runSocial('previewPack', { text: packText, replaceExisting: packReplace }, '词库包校验完成')
+        if (result && result.ok === true) setPackPreview(result)
+      }
+      const importCommunityPack = async () => {
+        if (!packPreview) {
+          setNotice({ kind: 'error', text: '请先点「校验并预览」，看清将新增和跳过的内容后再导入。' })
+          return
+        }
+        const result = await runSocial('importPack', { text: packText, replaceExisting: packReplace }, '词库包导入完成')
+        if (result && result.ok === true) {
+          setPackText('')
+          setPackPreview(null)
+          setPackReplace(false)
+        }
+      }
+      const readPackFile = (event) => {
+        const file = event.target.files && event.target.files[0]
+        if (!file) return
+        if (file.size > 12 * 1024 * 1024) {
+          setNotice({ kind: 'error', text: '文件超过 12MB，词库包上限是 12MB。' })
+          return
+        }
+        file.text().then((text) => {
+          setPackText(text)
+          setPackPreview(null)
+          setNotice({ kind: 'ok', text: '已读取 ' + file.name + '，请点「校验并预览」。' })
+        }).catch((err) => setNotice({ kind: 'error', text: '读取文件失败：' + messageOf(err) }))
+      }
+
+      const renderStyleSection = () => h('section', { className: 'mbk-panel', 'aria-label': '回复风格设置' },
+        h('h2', { style: { margin: '0 0 6px', fontSize: 17 } }, '回复风格'),
+        h('p', { className: 'mbk-sub', style: { margin: '0 0 14px' } }, '风格只影响自动参考和回复语气，不改词条事实；安全、尊重和不硬解释始终优先。优先级：当前会话 > 当前工作区 > 全局；QQ 私聊或群有自己的覆盖时优先于全局。'),
+        h('div', { className: 'mbk-grid2 mbk-form-block' },
+          h('div', { className: 'mbk-field' },
+            h('label', { htmlFor: 'mbk-style-scope' }, '作用域'),
+            h('select', { id: 'mbk-style-scope', className: 'mbk-in', value: styleScope, onChange: (event) => pickStyleScope(event.target.value) },
+              scopes.map((item) => h('option', { key: item.id, value: item.id }, (item.label || item.id) + (item.id === 'global' ? '' : (item.styled ? ' · 已单独设置' : ' · 跟随全局')))))),
+          h('div', { className: 'mbk-field' },
+            h('label', { htmlFor: 'mbk-style-value' }, '回复风格'),
+            h('select', { id: 'mbk-style-value', className: 'mbk-in', value: styleValue, onChange: (event) => setStyleValue(event.target.value) },
+              presets.map((item) => h('option', { key: item.key, value: item.key }, item.label))))),
+        h('div', { className: 'mbk-senses', style: { marginTop: 0, marginBottom: 14 } },
+          presets.map((item) => h('div', { key: item.key, className: 'mbk-sense' + (styleValue === item.key ? '' : ' mbk-sense-ref'), style: { padding: '10px 12px' } },
+            h('div', { className: 'mbk-sense-head', style: { marginBottom: 3 } }, h('span', { className: 'mbk-sense-title' }, item.label), h(Badge, { tone: styleValue === item.key ? 'ok' : 'neutral' }, styleValue === item.key ? '当前选择' : item.key)),
+            h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 } }, item.hint)))),
+        h('div', { className: 'mbk-card-actions', style: { marginTop: 0 } },
+          h('button', { type: 'button', className: 'mbk-btn mbk-btn-primary', disabled: socialBusy || busy, onClick: saveStyle }, socialBusy ? '保存中…' : '保存回复风格'),
+          styleScope !== 'global' ? h('button', { type: 'button', className: 'mbk-btn', disabled: socialBusy || busy, onClick: clearStyle }, '跟随全局（清除单独设置）') : null),
+        h('div', { className: 'mbk-auto-desc', style: { marginTop: 9 } }, '当前查看：' + (selectedScope.label || selectedScope.id) + '。群聊、私聊和工作区只会自动带上自己作用域＋公共层的参考，不会串用其他群的黑话。'),
+        h('div', { className: 'mbk-toolbar', style: { marginTop: 14, marginBottom: 0 } }, scopes.filter((item) => item.id !== 'global').map((item) => h('span', { key: item.id, className: 'mbk-stat' }, (item.label || item.id) + ' · ', h('b', null, (presets.find((p) => p.key === item.style) || {}).label || item.style || 'balanced')))))
+
+      const contribKind = { correction: '纠错', addition: '新词推荐', supplement: '补充信息' }
+      const contribStatus = { pending: { label: '待审核', tone: 'warn' }, approved: { label: '已通过', tone: 'owner' }, rejected: { label: '已驳回', tone: 'neutral' } }
+      const shownContributions = contributions.filter((item) => reviewFilter === 'all' || item.status === 'pending')
+      const renderContributionsSection = () => h('section', { className: 'mbk-panel', 'aria-label': '投稿审核' },
+        h('h2', { style: { margin: '0 0 6px', fontSize: 17 } }, '投稿审核'),
+        h('p', { className: 'mbk-sub', style: { margin: '0 0 12px' } }, '群友投稿只进入待审核区，不会直接改正式梗本，也不能覆盖主人确认的解释。这里保存的投稿来源只留在本地；通过后正文不带提交者 QQ 号。'),
+        h('div', { className: 'mbk-tabs', role: 'tablist', 'aria-label': '投稿筛选' },
+          [['pending', '待审核 ' + data.pendingContributions], ['all', '全部记录 ' + contributions.length]].map(([value, label]) => h('button', { key: value, type: 'button', role: 'tab', 'aria-selected': reviewFilter === value, className: 'mbk-tab' + (reviewFilter === value ? ' mbk-tab-active' : ''), onClick: () => setReviewFilter(value) }, label))),
+        shownContributions.length ? shownContributions.slice().reverse().map((item) => {
+          const info = contribStatus[item.status] || { label: item.status, tone: 'neutral' }
+          const editingThis = reviewEditId === item.id
+          return h('article', { key: item.id, className: 'mbk-card', style: { marginBottom: 11, padding: '15px 16px' } },
+            h('div', { className: 'mbk-card-head' },
+              h('div', { className: 'mbk-term-line' }, h('span', { className: 'mbk-term', style: { fontSize: 17 } }, item.term), h(Badge, { tone: 'cat' }, contribKind[item.kind] || item.kind), h(Badge, { tone: info.tone }, info.label)),
+              h('div', { className: 'mbk-meta', style: { paddingTop: 0 } }, formatTime(item.createdAt))),
+            h('div', { className: 'mbk-aliases' }, '提交者：' + (item.submitter && item.submitter.name || '匿名群友') + '（' + (item.submitter && item.submitter.platform || 'local') + ' ' + (item.submitter && item.submitter.id || 'local') + '） · 作用域：' + (item.scopeId || 'global') + (item.aliases && item.aliases.length ? ' · 别名：' + item.aliases.join('、') : '')),
+            item.meaning ? h('div', { className: 'mbk-detail' }, h('b', null, '解释：'), h('span', null, item.meaning)) : null,
+            item.usage ? h('div', { className: 'mbk-detail' }, h('b', null, '用法：'), h('span', null, item.usage)) : null,
+            item.origin ? h('div', { className: 'mbk-detail' }, h('b', null, '出处：'), h('span', null, item.origin)) : null,
+            item.examples && item.examples.length ? h('div', { className: 'mbk-detail' }, h('b', null, '例子：'), h('span', null, item.examples.join('\n'))) : null,
+            item.note ? h('div', { className: 'mbk-detail' }, h('b', null, '备注：'), h('span', null, item.note)) : null,
+            item.reviewNote ? h('div', { className: 'mbk-detail' }, h('b', null, '审核备注：'), h('span', null, item.reviewNote)) : null,
+            item.applied ? h('div', { className: 'mbk-source' }, '通过后合并内容：' + ((item.applied.fields || []).join('、') || '无')) : null,
+            item.status === 'pending' ? (editingThis
+              ? h('div', { style: { marginTop: 12, display: 'flex', flexDirection: 'column', gap: 9 } },
+                h('div', { className: 'mbk-field' }, h('label', null, '修改后的解释 ', h('small', null, '（补充信息可留空）')), h(AutoArea, { value: reviewDraft.meaning, 'aria-label': '修改后的解释', onChange: (value) => setReviewDraft((prev) => Object.assign({}, prev, { meaning: value })) })),
+                h('div', { className: 'mbk-grid2' },
+                  h('div', { className: 'mbk-field' }, h('label', null, '用法'), h(AutoArea, { value: reviewDraft.usage, 'aria-label': '修改后的用法', onChange: (value) => setReviewDraft((prev) => Object.assign({}, prev, { usage: value })) })),
+                  h('div', { className: 'mbk-field' }, h('label', null, '出处'), h(AutoArea, { value: reviewDraft.origin, 'aria-label': '修改后的出处', onChange: (value) => setReviewDraft((prev) => Object.assign({}, prev, { origin: value })) }))),
+                h('div', { className: 'mbk-field' }, h('label', null, '审核备注 ', h('small', null, '（仅本地，可选）')), h('input', { className: 'mbk-in', value: reviewDraft.note, maxLength: 200, 'aria-label': '审核备注', onChange: (event) => setReviewDraft((prev) => Object.assign({}, prev, { note: event.target.value })) })),
+                h('div', { className: 'mbk-card-actions', style: { marginTop: 0 } },
+                  h('button', { type: 'button', className: 'mbk-btn mbk-btn-primary mbk-btn-sm', disabled: socialBusy || busy, onClick: () => reviewContribution(item, 'approve', true) }, socialBusy ? '处理中…' : '确认修改并通过'),
+                  h('button', { type: 'button', className: 'mbk-btn mbk-btn-sm', disabled: socialBusy || busy, onClick: resetReview }, '取消修改')))
+              : h('div', { className: 'mbk-card-actions' },
+                h('button', { type: 'button', className: 'mbk-btn mbk-btn-primary mbk-btn-sm', disabled: socialBusy || busy, onClick: () => reviewContribution(item, 'approve', false) }, '通过并入正式库'),
+                h('button', { type: 'button', className: 'mbk-btn mbk-btn-sm', disabled: socialBusy || busy, onClick: () => { setReviewEditId(item.id); setReviewDraft({ meaning: item.meaning || '', usage: item.usage || '', origin: item.origin || '', note: '' }); setNotice(null) } }, '修改后通过'),
+                h('button', { type: 'button', className: 'mbk-btn mbk-btn-danger mbk-btn-sm', disabled: socialBusy || busy, onClick: () => reviewContribution(item, 'reject', false) }, '驳回'))) : null)
+        }) : h('div', { className: 'mbk-empty', style: { padding: '26px 14px' } }, h('b', null, reviewFilter === 'pending' ? '没有待审核的投稿' : '还没有投稿记录'), 'QQ 群友可以用 /补梗、/投稿、/纠错 投稿；审核通过后才会写进正式库。'))
+
+      const renderPacksSection = () => h('section', { className: 'mbk-panel', 'aria-label': '社区词库包' },
+        h('h2', { style: { margin: '0 0 6px', fontSize: 17 } }, '社区词库包'),
+        h('p', { className: 'mbk-sub', style: { margin: '0 0 12px' } }, '可选导入公开的 JSON 词库包；不会自动下载或内置第三方数据。只补公共层缺失内容，不覆盖主人确认、已有解释或私有词条；导入和更新前自动备份旧文件。来源不清或没有声明许可证的包会被拒绝。'),
+        h('div', { className: 'mbk-field mbk-form-block' },
+          h('label', { htmlFor: 'mbk-pack-file' }, '选择本地词库包文件', h('small', null, '（.json，最多 12MB；只在本机读取）')),
+          h('input', { id: 'mbk-pack-file', className: 'mbk-in', type: 'file', accept: '.json,application/json', onChange: readPackFile })),
+        h('div', { className: 'mbk-field mbk-form-block' },
+          h('label', { htmlFor: 'mbk-pack-text' }, '或粘贴词库包 JSON'),
+          h(AutoArea, { id: 'mbk-pack-text', value: packText, placeholder: '{"format":"dsh-meme-book-pack","version":1,"id":"example-pack","name":"示例社区词库","packVersion":"1.0.0","license":"CC-BY-4.0","entries":[{"term":"示例梗","meaning":"示例解释"}]}', spellCheck: false, onChange: (value) => { setPackText(value); setPackPreview(null) } })),
+        h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, marginBottom: 12, cursor: 'pointer' } },
+          h('input', { type: 'checkbox', checked: packReplace, onChange: (event) => { setPackReplace(event.target.checked); setPackPreview(null) } }),
+          '导入的是同名包的新版本时，替换旧包未编辑的条目（本地改过的条目保留）'),
+        h('div', { className: 'mbk-card-actions', style: { marginTop: 0 } },
+          h('button', { type: 'button', className: 'mbk-btn', disabled: socialBusy || busy || !packText.trim(), onClick: previewCommunityPack }, socialBusy ? '处理中…' : '校验并预览'),
+          h('button', { type: 'button', className: 'mbk-btn mbk-btn-primary', disabled: socialBusy || busy || !packPreview, onClick: importCommunityPack }, socialBusy ? '处理中…' : '确认导入词库包')),
+        packPreview ? h('div', { className: 'mbk-sense', style: { marginTop: 13 } },
+          h('div', { className: 'mbk-sense-head' }, h('span', { className: 'mbk-sense-title' }, '导入预览'), h(Badge, { tone: 'ok' }, packPreview.pack.name + ' ' + packPreview.pack.packVersion)),
+          h('div', { className: 'mbk-detail' }, h('b', null, '许可证：'), h('span', null, packPreview.pack.license)),
+          h('div', { className: 'mbk-detail' }, h('b', null, '数量：'), h('span', null, '原始 ' + packPreview.pack.rawCount + ' 条，有效 ' + packPreview.pack.valid + ' 条，合并重复写法 ' + packPreview.pack.duplicates + ' 条，跳过无效 ' + packPreview.pack.invalid + ' 条')),
+          h('div', { className: 'mbk-detail' }, h('b', null, '计划：'), h('span', null, '新增 ' + packPreview.wouldImport + ' 条，跳过同名 ' + packPreview.wouldSkip + ' 条' + (packPreview.replaceExisting ? '，替换旧包未编辑条目 ' + packPreview.wouldReplaceEntries + ' 条，保留本地编辑 ' + packPreview.wouldKeepLocallyEdited + ' 条' : ''))),
+          packPreview.addSample && packPreview.addSample.length ? h('div', { className: 'mbk-detail' }, h('b', null, '将新增：'), h('span', null, packPreview.addSample.map((x) => x.term + '（' + x.senses + ' 个义项）').join('、'))) : null,
+          packPreview.conflicts && packPreview.conflicts.length ? h('div', { className: 'mbk-detail' }, h('b', null, '将跳过：'), h('span', null, packPreview.conflicts.slice(0, 10).map((x) => x.term + '：' + x.reason).join('\n'))) : null,
+          packPreview.warnings && packPreview.warnings.length ? h('div', { className: 'mbk-detail' }, h('b', null, '校验提醒：'), h('span', null, packPreview.warnings.join('\n'))) : null) : null,
+        h('div', { className: 'mbk-senses-title' }, '已安装的词库包（' + data.packs.length + '）'),
+        data.packs.length ? data.packs.map((pack) => h('div', { key: pack.id, className: 'mbk-sense', style: { marginBottom: 9 } },
+          h('div', { className: 'mbk-sense-head' }, h('span', { className: 'mbk-sense-title' }, pack.name), h(Badge, { tone: 'ok' }, pack.packVersion), h(Badge, { tone: 'neutral' }, pack.id)),
+          h('div', { className: 'mbk-source' }, '许可证 ' + pack.license + ' · 导入 ' + pack.importedCount + ' 条 · 跳过 ' + pack.skippedCount + ' 条 · ' + formatTime(pack.importedAt) + (pack.detachedEditedCount ? ' · 保留了 ' + pack.detachedEditedCount + ' 条本地编辑' : '')),
+          pack.source ? h('div', { className: 'mbk-source' }, '来源：' + pack.source) : null,
+          h('div', { className: 'mbk-card-actions', style: { marginTop: 9 } }, h('button', { type: 'button', className: 'mbk-btn mbk-btn-danger mbk-btn-sm', disabled: socialBusy || busy, onClick: () => runSocial('removePack', { id: pack.id }, '词库包已移除') }, '移除整个词库包')))) : h('div', { className: 'mbk-auto-desc' }, '还没有导入任何社区词库包。'))
+
       const entries = data?.entries || []
       const stats = data?.stats || {}
       const needle = query.trim().toLowerCase()
@@ -647,19 +868,34 @@ window.__ModuleLoader__.load({
                   h('span', null, '数据文件'),
                   h('code', null, data.dataFile || 'meme-library.json'),
                   data.updatedAt ? h('span', null, '· 最近更新 ' + formatTime(data.updatedAt)) : null)),
+                h('div', { className: 'mbk-auto' },
+                  h('div', { className: 'mbk-auto-text' },
+                    h('div', { className: 'mbk-auto-title' }, '自动接梗参考',
+                      h('span', { className: 'mbk-auto-state' + (data.settings?.autoInject === true ? ' mbk-auto-on' : '') }, data.settings?.autoInject === true ? '已开启' : '已关闭')),
+                    h('div', { className: 'mbk-auto-desc' }, '默认关闭，DSH 和 QQ 共用这个开关。开启后，每轮回复前会按当前消息自动查本地梗本，只带少量相关参考：主人确认优先，视频自动学习只作参考；同音候选和资料较少的低热条目只在对方明显问梗时才附上；纯笑声、附和不会触发。只影响自动参考，手动查梗、教梗和忘梗不变。')),
+                  h('label', { className: 'mbk-switch' },
+                    h('input', { type: 'checkbox', role: 'switch', 'aria-label': '自动接梗参考开关', 'aria-checked': data.settings?.autoInject === true ? 'true' : 'false', checked: data.settings?.autoInject === true, disabled: autoSaving || busy, onChange: toggleAutoInject }),
+                    h('span', { className: 'mbk-switch-track' }, h('span', { className: 'mbk-switch-thumb' })),
+                    h('span', { className: 'mbk-switch-text' }, autoSaving ? '保存中…' : (data.settings?.autoInject === true ? '已开启' : '已关闭')))),
               error ? h('div', { className: 'mbk-error-box', role: 'alert' }, error) : null,
-              h('div', { className: 'mbk-toolbar' },
-                h('div', { className: 'mbk-search-wrap' },
-                  h('input', { className: 'mbk-search', type: 'search', value: query, placeholder: '搜索词条、别名、分类、含义、用法、例子…', 'aria-label': '搜索词条', spellCheck: false, onChange: (event) => setQuery(event.target.value) }),
-                  query ? h('button', { type: 'button', className: 'mbk-search-clear', 'aria-label': '清空搜索', onClick: () => setQuery('') }, '×') : null)),
-              h('div', { className: 'mbk-tabs', role: 'tablist', 'aria-label': '词条筛选' },
-                tabs.map(([value, label]) => h('button', { key: value, type: 'button', role: 'tab', 'aria-selected': filter === value, className: 'mbk-tab' + (filter === value ? ' mbk-tab-active' : ''), onClick: () => setFilter(value) }, label))),
-              needle ? h('div', { className: 'mbk-sub', style: { margin: '-3px 0 10px' } }, '共 ' + counts.all + ' 条，筛出 ' + visible.length + ' 条') : null,
-              visible.length
-                ? visible.map(renderEntry)
-                : h('div', { className: 'mbk-empty' },
-                  h('b', null, needle ? '没有找到匹配的词条' : filter === 'forgotten' ? '没有已遗忘的词条' : '梗本还是空的'),
-                  needle ? '换个关键词试试。' : '点右上角「＋ 新增词条」，把想让她记住的谐音梗、黑话或圈内梗记下来。')),
+              h('div', { className: 'mbk-tabs mbk-nav', role: 'tablist', 'aria-label': '梗本功能分区' },
+                [['entries', '公共词条 ' + counts.all], ['style', '回复风格'], ['contributions', '投稿审核 ' + (data.pendingContributions || 0)], ['packs', '社区词库包 ' + (data.packs || []).length]].map(([value, label]) => h('button', { key: value, type: 'button', role: 'tab', 'aria-selected': section === value, className: 'mbk-tab' + (section === value ? ' mbk-tab-active' : ''), onClick: () => { setSection(value); setNotice(null); if (value !== 'entries') { setEditing(null); setDeletingId('') } } }, label))),
+              section === 'style' ? renderStyleSection()
+                : section === 'contributions' ? renderContributionsSection()
+                  : section === 'packs' ? renderPacksSection()
+                    : h(React.Fragment, null,
+                      h('div', { className: 'mbk-toolbar' },
+                        h('div', { className: 'mbk-search-wrap' },
+                          h('input', { className: 'mbk-search', type: 'search', value: query, placeholder: '搜索公共词条、别名、分类、含义、用法、例子…', 'aria-label': '搜索词条', spellCheck: false, onChange: (event) => setQuery(event.target.value) }),
+                          query ? h('button', { type: 'button', className: 'mbk-search-clear', 'aria-label': '清空搜索', onClick: () => setQuery('') }, '×') : null)),
+                      h('div', { className: 'mbk-tabs', role: 'tablist', 'aria-label': '词条筛选' },
+                        tabs.map(([value, label]) => h('button', { key: value, type: 'button', role: 'tab', 'aria-selected': filter === value, className: 'mbk-tab' + (filter === value ? ' mbk-tab-active' : ''), onClick: () => setFilter(value) }, label))),
+                      needle ? h('div', { className: 'mbk-sub', style: { margin: '-3px 0 10px' } }, '共 ' + counts.all + ' 条，筛出 ' + visible.length + ' 条') : null,
+                      visible.length
+                        ? visible.map(renderEntry)
+                        : h('div', { className: 'mbk-empty' },
+                          h('b', null, needle ? '没有找到匹配的词条' : filter === 'forgotten' ? '没有已遗忘的词条' : '梗本还是空的'),
+                          needle ? '换个关键词试试。' : '点右上角「＋ 新增词条」，写下想让她记住的谐音梗、黑话或圈内梗。'))),
         notice ? h('div', { className: 'mbk-toast' + (notice.kind === 'error' && !editing ? ' mbk-toast-error' : ''), role: notice.kind === 'error' && !editing ? 'alert' : 'status', 'aria-live': 'polite' }, notice.text) : null))
     }
 
